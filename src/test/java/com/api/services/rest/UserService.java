@@ -23,10 +23,10 @@ public class UserService extends BaseService {
     private static final Logger logger = LogManager.getLogger(UserService.class);
 
     // Service-specific endpoints
-    private static final String USERS_ENDPOINT = "/users";
-    private static final String USER_BY_ID_ENDPOINT = "/users/{id}";
-    private static final String USER_POSTS_ENDPOINT = "/users/{id}/posts";
-    private static final String USER_ALBUMS_ENDPOINT = "/users/{id}/albums";
+    private static final String USERS_ENDPOINT = "users";
+    private static final String USER_BY_ID_ENDPOINT = "users/{id}";
+    private static final String USER_POSTS_ENDPOINT = "users/{id}/posts";
+    private static final String USER_ALBUMS_ENDPOINT = "users/{id}/albums";
 
     @Override
     protected String getBasePath() {
@@ -38,7 +38,7 @@ public class UserService extends BaseService {
         Map<String, String> headers = new HashMap<>();
         headers.put("Content-Type", "application/json");
         headers.put("Accept", "application/json");
-        headers.put("User-Agent", "Ultimate-API-Test-Framework/1.0");
+        headers.put("User-Agent", "API-Test-Framework/1.0");
         return headers;
     }
 
