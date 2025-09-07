@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<suite name="RESTAssured_Framework_Suite"
+       verbose="1"
+       parallel="methods"
+       thread-count="5"
+       data-provider-thread-count="3"
+       time-out="300000">
+
+    <!-- Suite-level parameters -->
+    <parameter name="environment" value="${test.environment}"/>
+    <parameter name="browser" value="chrome"/>
+
+    <!-- Global group filters -->
+    <groups>
+        <run>
+            <exclude name="skip"/>
+            <exclude name="wip"/>
+        </run>
+    </groups>
+
+    <!-- Listeners -->
+    <listeners>
+        <listener class-name="io.qameta.allure.testng.AllureTestNg"/>
+        <listener class-name="com.api.listeners.MyTestListener"/>
+        <listener class-name="com.api.listeners.RetryAnalyzer"/>
+    </listeners>
+
+    <!-- Smoke Test Suite -->
+    <test name="Smoke_Tests" preserve-order="true" parallel="methods" thread-count="3">
+        <groups>
+            <run>
+                <include name="smoke"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testGetAllUsers_ShouldReturnUsersList"/>
+                    <include name="testGetUserById_ValidId_ShouldReturnUser"/>
+                    <include name="testCreateUser_ValidData_ShouldCreateUser"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+    <!-- Full User API Test Suite -->
+    <test name="User_API_Tests" preserve-order="false" parallel="methods" thread-count="5">
+        <groups>
+            <run>
+                <include name="users"/>
+                <exclude name="performance"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest"/>
+        </classes>
+    </test>
+
+    <!-- Performance Test Suite -->
+    <test name="Performance_Tests" preserve-order="false" parallel="methods" thread-count="10">
+        <groups>
+            <run>
+                <include name="performance"/>
+                <include name="load"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testGetAllUsers_ResponseTime_ShouldBeFast"/>
+                    <include name="testGetAllUsers_ConcurrentLoad_ShouldHandleMultipleRequests"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+    <!-- Integration Test Suite -->
+    <test name="Integration_Tests" preserve-order="true" parallel="classes" thread-count="2">
+        <groups>
+            <run>
+                <include name="integration"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testUserWorkflow_CreateUpdateDelete_ShouldWorkEndToEnd"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+    <!-- Regression Test Suite -->
+    <test name="Regression_Tests" preserve-order="false" parallel="methods" thread-count="8">
+        <groups>
+            <run>
+                <include name="regression"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest"/>
+            <!-- Add more test classes as they are developed -->
+        </classes>
+    </test>
+
+    <!-- Negative Test Suite -->
+    <test name="Negative_Tests" preserve-order="false" parallel="methods" thread-count="3">
+        <groups>
+            <run>
+                <include name="negative"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testGetUserById_InvalidId_ShouldReturn404"/>
+                    <include name="testCreateUser_InvalidEmail_ShouldThrowException"/>
+                    <include name="testCreateUser_MissingRequiredFields_ShouldThrowException"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+    <!-- Boundary Test Suite -->
+    <test name="Boundary_Tests" preserve-order="false" parallel="methods" thread-count="2">
+        <groups>
+            <run>
+                <include name="boundary"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testGetUserById_BoundaryValues_ShouldHandleEdgeCases"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+    <!-- Schema Validation Test Suite -->
+    <test name="Schema_Validation_Tests" preserve-order="false" parallel="methods" thread-count="3">
+        <groups>
+            <run>
+                <include name="schema"/>
+            </run>
+        </groups>
+        <classes>
+            <class name="com.api.tests.rest.UserServiceTest">
+                <methods>
+                    <include name="testUserResponseSchema_ShouldMatchExpectedStructure"/>
+                </methods>
+            </class>
+        </classes>
+    </test>
+
+</suite>

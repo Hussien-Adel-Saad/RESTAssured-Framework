@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN" monitorInterval="30">
+    <Properties>
+        <Property name="LOG_LEVEL">INFO</Property>
+        <Property name="LOG_DIR">target/logs</Property>
+
+        <!-- Pattern with default for correlation ID -->
+        <Property name="PATTERN_LAYOUT">
+            %d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level [%X{correlationId:-N/A}] %logger{36} - %msg%n
+        </Property>
+
+        <!-- Console Pattern with Colors -->
+        <Property name="CONSOLE_PATTERN">
+            %d{HH:mm:ss.SSS} [%highlight{%-5level}] [%replace{%X{correlationId}}{^$}{N/A}] %style{%logger{36}}{cyan} - %msg%n
+        </Property>
+    </Properties>
+
+    <Appenders>
+        <!-- Console Appender -->
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout pattern="${CONSOLE_PATTERN}" disableAnsi="false"/>
+        </Console>
+
+        <!-- General Rolling File Appender -->
+        <RollingFile name="RollingFile" fileName="${LOG_DIR}/framework.log"
+                     filePattern="${LOG_DIR}/framework-%d{yyyy-MM-dd}-%i.log">
+            <PatternLayout pattern="${PATTERN_LAYOUT}"/>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="10MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="5"/>
+        </RollingFile>
+
+        <!-- HTTP Traffic Appender -->
+        <RollingFile name="HttpLog" fileName="${LOG_DIR}/http-traffic.log"
+                     filePattern="${LOG_DIR}/http-traffic-%d{yyyy-MM-dd}-%i.log">
+            <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss.SSS} [%X{correlationId:-N/A}] %msg%n"/>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="100MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="7"/>
+        </RollingFile>
+
+        <!-- Error-only File Appender -->
+        <RollingFile name="ErrorFile" fileName="${LOG_DIR}/errors.log"
+                     filePattern="${LOG_DIR}/errors-%d{yyyy-MM-dd}-%i.log">
+            <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level [%X{correlationId:-N/A}] %logger{36} - %msg%n%ex"/>
+            <Filters>
+                <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="DENY"/>
+            </Filters>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="25MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="10"/>
+        </RollingFile>
+    </Appenders>
+
+    <Loggers>
+        <!-- Framework Loggers -->
+        <Logger name="com.api" level="${LOG_LEVEL}" additivity="false">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="RollingFile"/>
+            <AppenderRef ref="ErrorFile"/>
+        </Logger>
+
+        <!-- HTTP Traffic Logger -->
+        <Logger name="HTTP_TRAFFIC" level="INFO" additivity="false">
+            <AppenderRef ref="HttpLog"/>
+        </Logger>
+
+        <!-- Third-party Loggers -->
+        <Logger name="io.restassured" level="INFO" additivity="false">
+            <AppenderRef ref="HttpLog"/>
+        </Logger>
+
+        <Logger name="org.apache.http" level="WARN"/>
+        <Logger name="org.testng" level="WARN"/>
+        <Logger name="com.fasterxml.jackson" level="WARN"/>
+        <Logger name="io.qameta.allure" level="WARN"/>
+
+        <!-- Root Logger -->
+        <Root level="${LOG_LEVEL}">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="RollingFile"/>
+            <AppenderRef ref="ErrorFile"/>
+        </Root>
+    </Loggers>
+</Configuration>
