@@ -1,9 +1,10 @@
 package com.api.base;
 
+import com.api.filters.AllureRestAssuredFilter;
 import io.restassured.RestAssured;
 import io.restassured.specification.RequestSpecification;
 import io.restassured.specification.ResponseSpecification;
-import com.api.utils.ConfigManager; // Use the original for now
+import com.api.utils.ConfigManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.ThreadContext;
@@ -14,7 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Thread-safe Request Specification Factory for parallel test execution.
- * A functional version for initial integration. Advanced features can be added later.
  */
 public class RequestSpecFactory {
 
@@ -25,16 +25,19 @@ public class RequestSpecFactory {
     private static final ThreadLocal<ResponseSpecification> threadLocalResponseSpec = new ThreadLocal<>();
     private static final ThreadLocal<String> threadLocalCorrelationId = new ThreadLocal<>();
 
-    // Simple thread tracking
+    // Thread tracking
     private static final ConcurrentHashMap<String, String> activeThreads = new ConcurrentHashMap<>();
     private static final AtomicInteger threadCounter = new AtomicInteger(0);
 
-    // Use the original config manager for now
+    // Configuration cache (if needed for future enhancements)
+    private static final ConcurrentHashMap<String, Object> configCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Long> cacheTimestamps = new ConcurrentHashMap<>();
+
     private static final ConfigManager config = ConfigManager.getInstance();
 
-    /**
-     * Get thread-local RequestSpecification with full isolation
-     */
+    // Cache settings
+    private static final long CACHE_TTL_MS = 300000; // 5 minutes
+
     public static RequestSpecification getRequestSpec() {
         RequestSpecification spec = threadLocalRequestSpec.get();
         if (spec == null) {
@@ -44,9 +47,6 @@ public class RequestSpecFactory {
         return spec;
     }
 
-    /**
-     * Get thread-local ResponseSpecification with full isolation
-     */
     public static ResponseSpecification getResponseSpec() {
         ResponseSpecification spec = threadLocalResponseSpec.get();
         if (spec == null) {
@@ -56,18 +56,64 @@ public class RequestSpecFactory {
         return spec;
     }
 
-    /**
-     * NEW METHOD: Update the thread-local RequestSpecification
-     */
     public static void updateRequestSpec(RequestSpecification newSpec) {
         threadLocalRequestSpec.set(newSpec);
-        logger.debug("Updated RequestSpecification for thread: {}", Thread.currentThread().getName());
     }
 
     /**
-     * NEW METHOD: Clean up the current thread's specifications
+     * Reset the request specification for the current thread
+     * Creates a fresh specification while maintaining correlation ID
      */
-    public static void cleanupThread() {
+    public static void resetRequestSpec() {
+        String currentCorrelationId = getCorrelationId();
+        String threadId = Thread.currentThread().getName();
+
+        RequestSpecification freshSpec = createFreshRequestSpec();
+        threadLocalRequestSpec.set(freshSpec);
+
+        // Restore correlation ID if it existed
+        if (!currentCorrelationId.startsWith("UNKNOWN-")) {
+            threadLocalCorrelationId.set(currentCorrelationId);
+            ThreadContext.put("correlationId", currentCorrelationId);
+        }
+
+        logger.debug("Reset RequestSpecification for thread: {}", threadId);
+    }
+
+    /**
+     * Reset the response specification for the current thread
+     */
+    public static void resetResponseSpec() {
+        ResponseSpecification freshSpec = createFreshResponseSpec();
+        threadLocalResponseSpec.set(freshSpec);
+        logger.debug("Reset ResponseSpecification for thread: {}", Thread.currentThread().getName());
+    }
+
+    /**
+     * Refresh cached configuration values
+     * Useful when configuration changes at runtime
+     */
+    public static void refreshCache() {
+        configCache.clear();
+        cacheTimestamps.clear();
+        logger.info("Configuration cache refreshed");
+
+        // Also reset all thread specifications to apply new configuration
+        resetAllThreadSpecs();
+    }
+
+    /**
+     * Reset specifications for all active threads
+     */
+    private static void resetAllThreadSpecs() {
+        activeThreads.keySet().forEach(threadId -> {
+            // This would ideally notify other threads to reset their specs
+            // In practice, each thread should call reset when it detects config changes
+            logger.debug("Config change detected, thread should reset specs: {}", threadId);
+        });
+    }
+
+    public static void cleanup() {
         threadLocalRequestSpec.remove();
         threadLocalResponseSpec.remove();
         threadLocalCorrelationId.remove();
@@ -75,108 +121,143 @@ public class RequestSpecFactory {
 
         String threadId = Thread.currentThread().getName();
         activeThreads.remove(threadId);
-        logger.debug("Cleaned up specifications for thread: {}", threadId);
     }
 
-    /**
-     * NEW METHOD: Get the current thread's correlation ID
-     */
     public static String getCorrelationId() {
         String id = threadLocalCorrelationId.get();
         return id != null ? id : "UNKNOWN-" + System.currentTimeMillis();
     }
 
-    /**
-     * Create a completely fresh RequestSpecification
-     */
+    public static void addHeaders(Map<String, String> headers) {
+        RequestSpecification spec = getRequestSpec().headers(headers);
+        updateRequestSpec(spec);
+    }
+
+    public static void addQueryParams(Map<String, Object> params) {
+        RequestSpecification spec = getRequestSpec().queryParams(params);
+        updateRequestSpec(spec);
+    }
+
+    public static void addPathParams(Map<String, Object> params) {
+        RequestSpecification spec = getRequestSpec().pathParams(params);
+        updateRequestSpec(spec);
+    }
+
     private static RequestSpecification createFreshRequestSpec() {
         String threadId = Thread.currentThread().getName();
         int threadNumber = threadCounter.incrementAndGet();
         String correlationId = generateCorrelationId(threadNumber);
 
-        // Store correlation ID in thread context
         threadLocalCorrelationId.set(correlationId);
         ThreadContext.put("correlationId", correlationId);
         ThreadContext.put("threadId", threadId);
-        ThreadContext.put("threadNumber", String.valueOf(threadNumber));
-
-        // Track active thread
         activeThreads.put(threadId, correlationId);
 
-        // Create fresh specification
-        RequestSpecification spec = RestAssured.given();
-
-        // Apply base configuration
+        RequestSpecification spec = RestAssured.given().filter(new AllureRestAssuredFilter());
         applyBaseConfiguration(spec);
 
-        // Apply thread-specific headers
         spec.header("X-Thread-ID", threadId);
         spec.header("X-Correlation-ID", correlationId);
         spec.header("X-Test-Session", getTestSessionId());
 
-        // Apply filters (moved from BaseService.configureFilters())
+        // Apply filters
         spec.filters(
                 new com.api.filters.LoggingFilter(),
                 new com.api.filters.CorrelationFilter(),
                 new com.api.filters.MetricsFilter()
         );
 
-        logger.debug("Fresh RequestSpecification created for thread {} with correlation ID: {}", threadId, correlationId);
         return spec;
     }
 
-    /**
-     * Create a completely fresh ResponseSpecification
-     */
     private static ResponseSpecification createFreshResponseSpec() {
         ResponseSpecification spec = RestAssured.expect();
-        int timeout = config.getIntProperty("api.timeout", 30000);
+        int timeout = getCachedConfig("api.timeout", Integer.class, 30000);
         spec.time(org.hamcrest.Matchers.lessThan((long) timeout));
         return spec;
     }
 
-    /**
-     * Apply base configuration
-     */
     private static void applyBaseConfiguration(RequestSpecification spec) {
-        // Base URI and Path - Use config directly without complex caching for now
-        String baseUri = config.getProperty("api.base.url", "https://jsonplaceholder.typicode.com");
-        String basePath = config.getProperty("api.base.path", "/");
+        String baseUri = getCachedConfig("api.base.url", String.class, "https://jsonplaceholder.typicode.com");
+        String basePath = getCachedConfig("api.base.path", String.class, "/");
+
         spec.baseUri(baseUri);
         spec.basePath(basePath);
 
-        // Timeouts
-        int connectionTimeout = config.getIntProperty("api.connection.timeout", 10000);
-        int socketTimeout = config.getIntProperty("api.socket.timeout", 30000);
+        int connectionTimeout = getCachedConfig("api.connection.timeout", Integer.class, 10000);
+        int socketTimeout = getCachedConfig("api.socket.timeout", Integer.class, 30000);
+
         spec.config(RestAssured.config()
                 .httpClient(io.restassured.config.HttpClientConfig.httpClientConfig()
                         .setParam("http.connection.timeout", connectionTimeout)
                         .setParam("http.socket.timeout", socketTimeout)
-                        .setParam("http.connection-manager.timeout", connectionTimeout)
                 )
         );
 
-        // Default headers
-        // NOTE: This is a temporary solution. We need to decide how to get default headers.
-        // For now, let's use a minimal set.
-        spec.header("Content-Type", "application/json");
-        spec.header("Accept", "application/json");
-
-        // SSL Configuration
-        boolean relaxedSSL = config.getBooleanProperty("api.ssl.relaxed", false);
+        boolean relaxedSSL = getCachedConfig("api.ssl.relaxed", Boolean.class, false);
         if (relaxedSSL) {
             spec.relaxedHTTPSValidation();
         }
 
-        // Proxy configuration
-        String proxyHost = config.getProperty("api.proxy.host");
+        String proxyHost = getCachedConfig("api.proxy.host", String.class, null);
         if (proxyHost != null) {
-            int proxyPort = config.getIntProperty("api.proxy.port", 8080);
+            int proxyPort = getCachedConfig("api.proxy.port", Integer.class, 8080);
             spec.proxy(proxyHost, proxyPort);
         }
     }
 
-    // --- Simple Helper Methods (to be enhanced later) ---
+    /**
+     * Get cached configuration value with TTL support
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T getCachedConfig(String key, Class<T> type, T defaultValue) {
+        String cacheKey = key + ":" + type.getSimpleName();
+        Long timestamp = cacheTimestamps.get(cacheKey);
+
+        // Check if cache is valid
+        if (timestamp != null && (System.currentTimeMillis() - timestamp) < CACHE_TTL_MS) {
+            Object cachedValue = configCache.get(cacheKey);
+            if (cachedValue != null) {
+                return (T) cachedValue;
+            }
+        }
+
+        // Cache miss or expired - fetch and cache
+        T value = getConfigValue(key, type, defaultValue);
+
+        if (value != null) {
+            configCache.put(cacheKey, value);
+            cacheTimestamps.put(cacheKey, System.currentTimeMillis());
+        } else {
+            logger.warn("Configuration value for key '{}' is null, skipping cache", key);
+        }
+
+        logger.debug("Cached configuration: {} = {}", key, value);
+        return value != null ? value : defaultValue;
+    }
+
+
+    /**
+     * Get configuration value from ConfigManager
+     */
+    private static <T> T getConfigValue(String key, Class<T> type, T defaultValue) {
+        if (type == String.class) {
+            return type.cast(config.getProperty(key, (String) defaultValue));
+        } else if (type == Integer.class || type == int.class) {
+            return type.cast(config.getIntProperty(key, (Integer) defaultValue));
+        } else if (type == Boolean.class || type == boolean.class) {
+            return type.cast(config.getBooleanProperty(key, (Boolean) defaultValue));
+        } else if (type == Long.class || type == long.class) {
+            // You might need to add getLongProperty to your ConfigManager
+            try {
+                String value = config.getProperty(key);
+                return value != null ? type.cast(Long.parseLong(value)) : defaultValue;
+            } catch (NumberFormatException e) {
+                return defaultValue;
+            }
+        }
+        return defaultValue;
+    }
 
     private static String generateCorrelationId(int threadNumber) {
         return "REQ-" + threadNumber + "-" + System.currentTimeMillis();
@@ -184,5 +265,26 @@ public class RequestSpecFactory {
 
     private static String getTestSessionId() {
         return "SESS-" + System.currentTimeMillis();
+    }
+
+    /**
+     * Get active threads count for monitoring
+     */
+    public static int getActiveThreadsCount() {
+        return activeThreads.size();
+    }
+
+    /**
+     * Get all active correlation IDs for debugging
+     */
+    public static Map<String, String> getActiveCorrelationIds() {
+        return new ConcurrentHashMap<>(activeThreads);
+    }
+
+    /**
+     * Check if current thread has a valid specification
+     */
+    public static boolean hasValidSpec() {
+        return threadLocalRequestSpec.get() != null && threadLocalResponseSpec.get() != null;
     }
 }
