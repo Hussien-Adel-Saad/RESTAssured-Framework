@@ -13,17 +13,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Enhanced Logging Strategy System for Phase 2.
+ * Logging Strategy System.
  * Provides intelligent logging with context management, performance monitoring,
  * structured output for CI/CD, and dynamic log level control.
  */
-public class EnhancedLoggingManager {
+public class LoggingManager {
 
-    private static final Logger logger = LogManager.getLogger(EnhancedLoggingManager.class);
-    private static volatile EnhancedLoggingManager instance;
+    private static final Logger logger = LogManager.getLogger(LoggingManager.class);
+    private static volatile LoggingManager instance;
 
     // Configuration and context
-    private final EnhancedConfigManager configManager;
+    private final ConfigManager configManager;
     private final ConcurrentHashMap<String, LogContext> activeContexts;
     private final ConcurrentHashMap<String, PerformanceMetric> performanceMetrics;
 
@@ -35,8 +35,8 @@ public class EnhancedLoggingManager {
     private final AtomicLong totalLogEntries;
     private final ConcurrentHashMap<String, AtomicLong> logLevelCounts;
 
-    private EnhancedLoggingManager() {
-        this.configManager = EnhancedConfigManager.getInstance();
+    private LoggingManager() {
+        this.configManager = ConfigManager.getInstance();
         this.activeContexts = new ConcurrentHashMap<>();
         this.performanceMetrics = new ConcurrentHashMap<>();
         this.dynamicLogLevels = new ConcurrentHashMap<>();
@@ -47,11 +47,11 @@ public class EnhancedLoggingManager {
         initializeLoggingManager();
     }
 
-    public static EnhancedLoggingManager getInstance() {
+    public static LoggingManager getInstance() {
         if (instance == null) {
-            synchronized (EnhancedLoggingManager.class) {
+            synchronized (LoggingManager.class) {
                 if (instance == null) {
-                    instance = new EnhancedLoggingManager();
+                    instance = new LoggingManager();
                 }
             }
         }
@@ -123,7 +123,7 @@ public class EnhancedLoggingManager {
      * Setup performance monitoring
      */
     private void setupPerformanceMonitoring() {
-        boolean performanceMonitoring = configManager.getProperty("performance.monitoring.enabled", Boolean.class, false);
+        boolean performanceMonitoring = configManager.getBooleanProperty("performance.monitoring.enabled",  false);
 
         if (performanceMonitoring) {
             setGlobalContextProperty("performance.monitoring", "enabled");
@@ -236,13 +236,13 @@ public class EnhancedLoggingManager {
         }
 
         // Add bodies if logging enabled
-        boolean logBodies = configManager.getProperty("logging.include.request.body", Boolean.class, false);
+        boolean logBodies = configManager.getBooleanProperty("logging.include.request.body", false);
         if (logBodies) {
             if (requestBody != null && !requestBody.trim().isEmpty()) {
                 logEntry.append(" | RequestBody: ").append(maskSensitiveDataInJson(requestBody));
             }
             if (responseBody != null && !responseBody.trim().isEmpty()) {
-                logEntry.append(" | ResponseBody: ").append(truncateIfTooLong(responseBody, 1000));
+                logEntry.append(" | ResponseBody: ").append(truncateIfTooLong(responseBody));
             }
         }
 
@@ -328,7 +328,7 @@ public class EnhancedLoggingManager {
      */
     private String generateContextId(String operationName) {
         return String.format("CTX-%s-%08X", operationName.toUpperCase(),
-                System.currentTimeMillis() & 0xFFFFFFFF);
+                System.currentTimeMillis());
     }
 
     /**
@@ -448,11 +448,11 @@ public class EnhancedLoggingManager {
     /**
      * Truncate string if too long
      */
-    private String truncateIfTooLong(String input, int maxLength) {
-        if (input.length() <= maxLength) {
+    private String truncateIfTooLong(String input) {
+        if (input.length() <= 1000) {
             return input;
         }
-        return input.substring(0, maxLength) + "...[truncated]";
+        return input.substring(0, 1000) + "...[truncated]";
     }
 
     /**

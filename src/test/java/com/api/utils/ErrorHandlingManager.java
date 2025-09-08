@@ -25,7 +25,7 @@ public class ErrorHandlingManager {
     private static volatile ErrorHandlingManager instance;
 
     // Configuration
-    private final EnhancedConfigManager configManager;
+    private final ConfigManager configManager;
 
     // Error tracking and analytics
     private final ConcurrentHashMap<String, ErrorStatistics> errorStats;
@@ -36,7 +36,7 @@ public class ErrorHandlingManager {
     private final ConcurrentHashMap<String, RecoveryStrategy> recoveryStrategies;
 
     private ErrorHandlingManager() {
-        this.configManager = EnhancedConfigManager.getInstance();
+        this.configManager = ConfigManager.getInstance();
         this.errorStats = new ConcurrentHashMap<>();
         this.circuitBreakers = new ConcurrentHashMap<>();
         this.errorClassifications = new ConcurrentHashMap<>();
@@ -99,7 +99,7 @@ public class ErrorHandlingManager {
                 ErrorClassification.Type.PERMANENT, ErrorSeverity.HIGH, "Null pointer");
 
         // Configuration errors - Not retryable
-        classifyError(EnhancedConfigManager.ConfigurationException.class,
+        classifyError(ConfigManager.ConfigurationException.class,
                 ErrorClassification.Type.PERMANENT, ErrorSeverity.CRITICAL, "Configuration error");
 
         // Authentication errors - May need refresh
@@ -132,13 +132,13 @@ public class ErrorHandlingManager {
      * Initialize circuit breakers for critical services
      */
     private void initializeCircuitBreakers() {
-        boolean circuitBreakerEnabled = configManager.getProperty("circuit.breaker.enabled", Boolean.class, false);
+        boolean circuitBreakerEnabled = configManager.getBooleanProperty("circuit.breaker.enabled", false);
 
         if (circuitBreakerEnabled) {
             // Main API circuit breaker
             createCircuitBreaker("main_api",
-                    configManager.getProperty("circuit.breaker.failure.threshold", Integer.class, 5),
-                    configManager.getProperty("circuit.breaker.recovery.timeout.ms", Long.class, 60000L));
+                    configManager.getIntProperty("circuit.breaker.failure.threshold", 5),
+                    configManager.getLongProperty("circuit.breaker.recovery.timeout.ms", 60000L));
 
             // Authentication service circuit breaker
             createCircuitBreaker("auth_service", 3, 30000L);
@@ -403,6 +403,7 @@ public class ErrorHandlingManager {
      */
     public interface RecoveryStrategy {
         boolean canRecover(Exception exception);
+
         void recover(Exception exception) throws Exception;
     }
 
@@ -410,7 +411,7 @@ public class ErrorHandlingManager {
      * Circuit Breaker Implementation
      */
     public static class CircuitBreaker {
-        private enum State { CLOSED, OPEN, HALF_OPEN }
+        private enum State {CLOSED, OPEN, HALF_OPEN}
 
         private final String name;
         private final int failureThreshold;
@@ -593,10 +594,21 @@ public class ErrorHandlingManager {
             this.timestamp = System.currentTimeMillis();
         }
 
-        public String getOperationName() { return operationName; }
-        public String getCorrelationId() { return correlationId; }
-        public ErrorClassification getClassification() { return classification; }
-        public long getTimestamp() { return timestamp; }
+        public String getOperationName() {
+            return operationName;
+        }
+
+        public String getCorrelationId() {
+            return correlationId;
+        }
+
+        public ErrorClassification getClassification() {
+            return classification;
+        }
+
+        public long getTimestamp() {
+            return timestamp;
+        }
 
         @Override
         public String toString() {
@@ -623,8 +635,8 @@ public class ErrorHandlingManager {
         @Override
         public boolean canRecover(Exception exception) {
             return exception instanceof AuthenticationManager.AuthenticationException ||
-                   (exception.getMessage() != null &&
-                    (exception.getMessage().contains("401") || exception.getMessage().contains("unauthorized")));
+                    (exception.getMessage() != null &&
+                            (exception.getMessage().contains("401") || exception.getMessage().contains("unauthorized")));
         }
 
         @Override
@@ -643,12 +655,12 @@ public class ErrorHandlingManager {
     private static class ConfigurationReloadStrategy implements RecoveryStrategy {
         @Override
         public boolean canRecover(Exception exception) {
-            return exception instanceof EnhancedConfigManager.ConfigurationException;
+            return exception instanceof ConfigManager.ConfigurationException;
         }
 
         @Override
         public void recover(Exception exception) throws Exception {
-            EnhancedConfigManager configManager = EnhancedConfigManager.getInstance();
+            ConfigManager configManager = ConfigManager.getInstance();
             configManager.clearCache();
 
             // Force re-initialization of cached values
@@ -684,15 +696,15 @@ public class ErrorHandlingManager {
         @Override
         public boolean canRecover(Exception exception) {
             // This would check if fallback endpoints are configured
-            return EnhancedConfigManager.getInstance().getProperty("api.fallback.enabled", Boolean.class, false);
+            return ConfigManager.getInstance().getBooleanProperty("api.fallback.enabled", false);
         }
 
         @Override
         public void recover(Exception exception) throws Exception {
             // Implementation would switch to fallback endpoint
             // This is a placeholder for the actual fallback logic
-            EnhancedConfigManager config = EnhancedConfigManager.getInstance();
-            String fallbackUrl = config.getProperty("api.fallback.url", String.class, null);
+            ConfigManager config = ConfigManager.getInstance();
+            String fallbackUrl = config.getProperty("api.fallback.url", null);
 
             if (fallbackUrl != null) {
                 config.setRuntimeProperty("api.base.url", fallbackUrl);

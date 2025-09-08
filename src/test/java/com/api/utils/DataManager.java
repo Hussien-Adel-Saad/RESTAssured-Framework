@@ -28,7 +28,7 @@ public class DataManager {
     private static volatile DataManager instance;
 
     // Configuration and utilities
-    private final EnhancedConfigManager configManager;
+    private final ConfigManager configManager;
     private final ObjectMapper objectMapper;
 
     // Data storage with thread isolation
@@ -49,7 +49,7 @@ public class DataManager {
     private final AtomicInteger sessionCounter;
 
     private DataManager() {
-        this.configManager = EnhancedConfigManager.getInstance();
+        this.configManager = ConfigManager.getInstance();
         this.objectMapper = new ObjectMapper();
         this.globalDataStore = new ConcurrentHashMap<>();
         this.threadLocalData = new ThreadLocal<>();
@@ -112,12 +112,12 @@ public class DataManager {
         registerDataProvider("json", new JsonDataProvider());
 
         // Database Data Provider (if enabled)
-        if (configManager.getProperty("testdata.database.enabled", Boolean.class, false)) {
+        if (configManager.getBooleanProperty("testdata.database.enabled", false)) {
             registerDataProvider("database", new DatabaseDataProvider());
         }
 
         // External API Data Provider
-        if (configManager.getProperty("testdata.api.enabled", Boolean.class, false)) {
+        if (configManager.getBooleanProperty("testdata.api.enabled", false)) {
             registerDataProvider("api", new ExternalApiDataProvider());
         }
 
@@ -137,10 +137,10 @@ public class DataManager {
      * Load external data sources
      */
     private void loadExternalDataSources() {
-        boolean externalEnabled = configManager.getProperty("testdata.external.sources.enabled", Boolean.class, false);
+        boolean externalEnabled = configManager.getBooleanProperty("testdata.external.sources.enabled", false);
 
         if (externalEnabled) {
-            String dataDirectory = configManager.getProperty("testdata.directory", String.class, "src/test/resources/testdata");
+            String dataDirectory = configManager.getProperty("testdata.directory", "src/test/resources/testdata");
             Path dataDir = Paths.get(dataDirectory);
 
             if (Files.exists(dataDir)) {

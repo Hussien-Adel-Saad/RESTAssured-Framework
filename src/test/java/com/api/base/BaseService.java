@@ -3,19 +3,16 @@ package com.api.base;
 import io.restassured.response.Response;
 import com.api.utils.ConfigManager;
 import com.api.utils.RetryManager;
-import com.api.base.AuthenticationManager.AuthStrategy;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.Map;
 import java.util.function.Supplier;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 /**
- * BaseService optimized for Phase 2 (enhanced API handling, thread-safe, retryable)
+ * BaseService (enhanced API handling, thread-safe, retryable)
  */
 public abstract class BaseService {
-
     protected static final Logger logger = LogManager.getLogger(BaseService.class);
 
     protected final ConfigManager configManager;
@@ -26,18 +23,21 @@ public abstract class BaseService {
         this.configManager = ConfigManager.getInstance();
         this.authManager = AuthenticationManager.getInstance();
         this.retryManager = RetryManager.getInstance();
+        initializeService();
+    }
 
+    private void initializeService() {
         setupBaseConfiguration();
         configureAuthentication();
         performHealthCheck();
     }
 
+    // Abstract methods that subclasses must implement
     protected abstract String getBasePath();
-
     protected abstract Map<String, String> getDefaultHeaders();
+    protected abstract AuthenticationManager.AuthStrategy getAuthStrategy();
 
-    protected abstract AuthStrategy getAuthStrategy();
-
+    // Optional override methods with default implementations
     protected String getBaseUri() {
         return configManager.getProperty("api.base.url");
     }
@@ -50,29 +50,32 @@ public abstract class BaseService {
         return configManager.getBooleanProperty("retry.enabled", true);
     }
 
+    protected String getHealthCheckEndpoint() {
+        return null; // Default no health check
+    }
+
     private void setupBaseConfiguration() {
         logger.info("Initializing service: BaseURI={}, BasePath={}", getBaseUri(), getBasePath());
     }
 
     private void configureAuthentication() {
-        AuthStrategy authStrategy = getAuthStrategy();
+        AuthenticationManager.AuthStrategy authStrategy = getAuthStrategy();
         if (authStrategy != null) {
             authManager.configureAuth(authStrategy);
-            logger.info("Authentication configured: {}", authStrategy.getClass().getSimpleName());
+            logger.info("Authentication configured: {}", authStrategy.getAuthType());
         }
     }
 
     private void performHealthCheck() {
-        if (configManager.getBooleanProperty("health.check.enabled", true)) {
+        String healthEndpoint = getHealthCheckEndpoint();
+        if (healthEndpoint != null &&
+                configManager.getBooleanProperty("health.check.enabled", true)) {
             try {
-                String healthEndpoint = getHealthCheckEndpoint();
-                if (healthEndpoint != null) {
-                    Response response = executeGet(healthEndpoint);
-                    if (response.getStatusCode() >= 400) {
-                        logger.warn("Health check failed for service: {}", getClass().getSimpleName());
-                    } else {
-                        logger.info("Health check passed for service: {}", getClass().getSimpleName());
-                    }
+                Response response = executeGet(healthEndpoint);
+                if (response.getStatusCode() >= 400) {
+                    logger.warn("Health check failed for service: {}", getClass().getSimpleName());
+                } else {
+                    logger.info("Health check passed for service: {}", getClass().getSimpleName());
                 }
             } catch (Exception e) {
                 logger.warn("Health check skipped: {}", e.getMessage());
@@ -80,110 +83,99 @@ public abstract class BaseService {
         }
     }
 
-    protected String getHealthCheckEndpoint() {
-        return null;
-    }
-
-    // ===== HTTP METHODS =====
+    // ===== SIMPLIFIED HTTP METHODS =====
 
     protected Response executeGet(String endpoint) {
-        return executeWithRetry(() -> {
-            applyServiceConfiguration();
-            return RequestSpecFactory.getRequestSpec()
-                    .when()
-                    .get(getBasePath() + endpoint)
-                    .then()
-                    .spec(RequestSpecFactory.getResponseSpec())
-                    .extract()
-                    .response();
-        });
+        return executeWithRetryAndAuth(() ->
+                RequestSpecFactory.getRequestSpec()
+                        .basePath(getBasePath())
+                        .headers(getDefaultHeaders())
+                        .get(endpoint)
+        );
     }
 
     protected Response executePost(String endpoint, Object payload) {
-        return executeWithRetry(() -> {
-            applyServiceConfiguration();
-            return RequestSpecFactory.getRequestSpec()
-                    .body(payload)
-                    .when()
-                    .post(getBasePath() + endpoint)
-                    .then()
-                    .spec(RequestSpecFactory.getResponseSpec())
-                    .extract()
-                    .response();
-        });
+        return executeWithRetryAndAuth(() ->
+                RequestSpecFactory.getRequestSpec()
+                        .basePath(getBasePath())
+                        .headers(getDefaultHeaders())
+                        .body(payload)
+                        .post(endpoint)
+        );
     }
 
     protected Response executePut(String endpoint, Object payload) {
-        return executeWithRetry(() -> {
-            applyServiceConfiguration();
-            return RequestSpecFactory.getRequestSpec()
-                    .body(payload)
-                    .when()
-                    .put(getBasePath() + endpoint)
-                    .then()
-                    .spec(RequestSpecFactory.getResponseSpec())
-                    .extract()
-                    .response();
-        });
+        return executeWithRetryAndAuth(() ->
+                RequestSpecFactory.getRequestSpec()
+                        .basePath(getBasePath())
+                        .headers(getDefaultHeaders())
+                        .body(payload)
+                        .put(endpoint)
+        );
     }
 
     protected Response executePatch(String endpoint, Object payload) {
-        return executeWithRetry(() -> {
-            applyServiceConfiguration();
-            return RequestSpecFactory.getRequestSpec()
-                    .body(payload)
-                    .when()
-                    .patch(getBasePath() + endpoint)
-                    .then()
-                    .spec(RequestSpecFactory.getResponseSpec())
-                    .extract()
-                    .response();
-        });
+        return executeWithRetryAndAuth(() ->
+                RequestSpecFactory.getRequestSpec()
+                        .basePath(getBasePath())
+                        .headers(getDefaultHeaders())
+                        .body(payload)
+                        .patch(endpoint)
+        );
     }
 
     protected Response executeDelete(String endpoint) {
-        return executeWithRetry(() -> {
-            applyServiceConfiguration();
-            return RequestSpecFactory.getRequestSpec()
-                    .when()
-                    .delete(getBasePath() + endpoint)
-                    .then()
-                    .spec(RequestSpecFactory.getResponseSpec())
-                    .extract()
-                    .response();
-        });
+        return executeWithRetryAndAuth(() ->
+                RequestSpecFactory.getRequestSpec()
+                        .basePath(getBasePath())
+                        .headers(getDefaultHeaders())
+                        .delete(endpoint)
+        );
     }
 
-    private void applyServiceConfiguration() {
-        Map<String, String> defaultHeaders = getDefaultHeaders();
-        if (!defaultHeaders.isEmpty()) {
-            RequestSpecFactory.addHeaders(defaultHeaders);
-        }
-        if (authManager.hasValidAuth()) {
-            authManager.applyAuth(RequestSpecFactory.getRequestSpec());
-        }
-    }
+    // Unified method for all HTTP operations
+    private Response executeWithRetryAndAuth(Supplier<Response> operation) {
+        // Apply authentication
+        authManager.applyAuth(RequestSpecFactory.getRequestSpec());
 
-    private Response executeWithRetry(Supplier<Response> operation) {
+        // Execute with retry if enabled
         if (isRetryEnabled()) {
             return retryManager.executeWithRetry(operation);
         }
+
         return operation.get();
+    }
+
+    // Utility methods for request modification
+    public static void addHeaders(Map<String, String> headers) {
+        RequestSpecFactory.addHeaders(headers);
+    }
+
+    public static void addQueryParams(Map<String, Object> params) {
+        RequestSpecFactory.addQueryParams(params);
+    }
+
+    public static void addPathParams(Map<String, Object> params) {
+        RequestSpecFactory.addPathParams(params);
     }
 
     public static void cleanup() {
         RequestSpecFactory.cleanup();
     }
 
-    protected void addHeaders(Map<String, String> headers) {
-        RequestSpecFactory.addHeaders(headers);
-    }
+    /**
+     * Helper method for service health status
+     */
+    public boolean isServiceHealthy() {
+        try {
+            String healthEndpoint = getHealthCheckEndpoint();
+            if (healthEndpoint == null) return true; // No health check means assume healthy
 
-    protected void addQueryParams(Map<String, Object> params) {
-        RequestSpecFactory.addQueryParams(params);
-    }
-
-    protected void addPathParams(Map<String, Object> params) {
-        RequestSpecFactory.addPathParams(params);
+            Response response = executeGet(healthEndpoint);
+            return response.getStatusCode() < 400;
+        } catch (Exception e) {
+            logger.warn("Service health check failed: {}", e.getMessage());
+            return false;
+        }
     }
 }
